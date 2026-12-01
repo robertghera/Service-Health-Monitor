@@ -1,62 +1,58 @@
-# [Project title]
+# Service Health Monitor
 
-[One paragraph: what this program does and who would use it. Replace this
-whole file — it is your project's front door, and it is marked.]
+A web service that checks whether other services are alive and responsive,
+alerts when they are not, and publishes a status page. It is meant for anyone
+who runs a few services and wants to know when one of them stops working,
+without being woken up by a single dropped packet.
 
-- **Student:** [Surname Firstname], group [group]
-- **Project:** [number and title from the project description]
+- **Student:** Gherasim-Piroska Robert, group [group]
+- **Project:** 7 - Service Health Monitor
 - **Language:** Go
 
 ## What it does
 
-[Two or three paragraphs. What problem it solves, what it does not do, and
-what state it is in.]
+The monitor keeps a list of targets (an HTTP URL or a TCP address) and checks
+each one at its own interval, with its own timeout. A single check produces an
+*observation* (up or down, plus a response time). The service keeps a separate
+*state* for each target, and the state changes only after 3 consecutive
+observations disagree with it. One failed check is not an outage.
+
+When a target's state changes, the monitor records an incident and sends an
+alert, on failure and on recovery. It computes uptime over a stated period and
+publishes a status page written for people who are not operators.
+
+**Current state:** only the common routes from the ATAD template exist so far
+(`/health`, `/version`, `/`, `/reset`). The monitoring routes are being built;
+see `docs/architecture.md` for what is done and what is not.
 
 ## How to run it
 
 ```
-docker run --rm -p 8080:8080 ghcr.io/[user]/[repo]:latest
+docker run --rm -p 8080:8080 ghcr.io/robertghera/service-health-monitor:latest
 ```
 
-To build and run without Docker:
+To build and run without Docker (Go 1.27):
 
 ```
 go run ./cmd/app
 go run ./cmd/app --version
 ```
 
+Run the tests:
+
+```
+go test ./...
+```
+
 ## What you should see
 
-[What a successful run looks like. If it is a service, one request and its
-response. If it is a tool, one command and its output. A reader who has never
-seen your project must be able to tell whether it worked.]
+```
+curl.exe -i http://localhost:8080/health
+```
 
----
+```
+HTTP/1.1 200 OK
+Content-Type: application/json
 
-## Before you delete these notes
-
-**Fill in `atad.json` first.** Name, group, student id, email, project number
-and title, language, and the command that runs your project. The marking script reads this file. A field left as
-`[placeholder]` counts as missing.
-
-**`--version` is part of the contract.** It must print one line of JSON with
-`app`, `version`, `commit` and `built_at`, and exit 0. The `commit` value is
-stamped into the binary by the Dockerfile from the SHA that CI supplies, which
-is how it is proved that the published image was built from the code you
-submitted. Do not print it yourself, and do not remove the test that checks it.
-
-**The four contract routes are not optional.** `/health`, `/version`, `/` and
-`POST /reset` must answer exactly as the project document specifies, in every
-project. They are checked automatically, and a right answer with the wrong
-status code is a wrong answer.
-
-**Layout.** `cmd/app` is the entry point, `internal/` is your own packages,
-and `docs/` holds your documentation. Add packages under `internal/` as the
-project grows; a single 800-line `main.go` is not a design.
-
-**`docs/` has fixed names.** `docs/architecture.md` is due in week 7 and
-`docs/report.docx` at the end. `docs/README.md` explains both — read it, and do
-not edit or delete it.
-
-**Do not commit** `coverage/`, build output, or anything with a credential in
-it. `.gitignore` already covers the usual cases.
+{"status":"ok","uptime_seconds":3}
+```
