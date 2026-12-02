@@ -33,6 +33,10 @@ RUN CGO_ENABLED=0 go build \
 # ---- stage 2: run -----------------------------------------------------------
 FROM alpine:3.21
 
+LABEL org.opencontainers.image.title="Service Health Monitor" \
+      org.opencontainers.image.authors="Gherasim-Piroska Robert <robert.gherasim-piroska@student.upt.ro>" \
+      org.opencontainers.image.source="https://github.com/robertghera/Service-Health-Monitor"
+
 # Run as an unprivileged user. A container process that does not need root
 # should not have it.
 RUN adduser -D -u 10001 app

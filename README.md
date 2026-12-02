@@ -5,7 +5,7 @@ alerts when they are not, and publishes a status page. It is meant for anyone
 who runs a few services and wants to know when one of them stops working,
 without being woken up by a single dropped packet.
 
-- **Student:** Gherasim-Piroska Robert, group [group]
+- **Student:** Gherasim-Piroska Robert, group SE
 - **Project:** 7 - Service Health Monitor
 - **Language:** Go
 
