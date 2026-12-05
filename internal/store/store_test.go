@@ -43,6 +43,29 @@ func TestTargetByID(t *testing.T) {
 	}
 }
 
+func TestNewTargetStartsUpWithNoResponseTime(t *testing.T) {
+	got := New().AddTarget(spec("a"))
+	if got.State != monitor.StateUp || got.LastResponseMs != nil {
+		t.Errorf("new target = state %s, last %v, want up and nil", got.State, got.LastResponseMs)
+	}
+}
+
+func TestRecordCheckUpdatesStateAndResponseTime(t *testing.T) {
+	s := New()
+	s.AddTarget(spec("a"))
+
+	var got monitor.Target
+	for range monitor.N {
+		got, _ = s.RecordCheck(1, false, 7)
+	}
+	if got.State != monitor.StateDown || got.LastResponseMs == nil || *got.LastResponseMs != 7 {
+		t.Errorf("after %d failures = state %s, last %v, want down and 7", monitor.N, got.State, got.LastResponseMs)
+	}
+	if _, ok := s.RecordCheck(99, true, 1); ok {
+		t.Error("RecordCheck found a target that does not exist")
+	}
+}
+
 func TestResetClearsAndRestartsIDs(t *testing.T) {
 	s := New()
 	s.AddTarget(spec("a"))

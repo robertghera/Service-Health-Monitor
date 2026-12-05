@@ -39,10 +39,12 @@ func run() error {
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 
 	srv := &http.Server{
-		Addr:         ":8080",
-		Handler:      api.New(time.Now(), store.New()),
-		ReadTimeout:  10 * time.Second,
-		WriteTimeout: 10 * time.Second,
+		Addr:        ":8080",
+		Handler:     api.New(time.Now(), store.New()),
+		ReadTimeout: 10 * time.Second,
+		// Longer than the longest check (monitor.MaxTimeoutSeconds), because
+		// POST /targets/{id}/check answers only once its check has finished.
+		WriteTimeout: 45 * time.Second,
 		IdleTimeout:  60 * time.Second,
 	}
 

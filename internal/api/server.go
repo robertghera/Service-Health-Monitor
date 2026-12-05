@@ -40,6 +40,7 @@ func (s *Server) routes() {
 	// This project's routes.
 	s.mux.HandleFunc("POST /targets", s.handleCreateTarget)
 	s.mux.HandleFunc("GET /targets", s.handleListTargets)
+	s.mux.HandleFunc("POST /targets/{id}/check", s.handleCheck)
 
 	// Anything not matched above gets the contract's JSON error instead of the
 	// standard library's plain-text 404.

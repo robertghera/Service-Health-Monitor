@@ -28,8 +28,8 @@ const (
 	MinIntervalSeconds = 1
 	MaxIntervalSeconds = 86400 // one day
 	MinTimeoutSeconds  = 1
-	// A manual check runs inside an HTTP request, so a check must finish well
-	// before the server's own write timeout (see cmd/app/main.go).
+	// A manual check runs inside an HTTP request, so a check must finish
+	// before the server's own write timeout of 45 s (see cmd/app/main.go).
 	MaxTimeoutSeconds = 30
 )
 
@@ -43,10 +43,15 @@ type TargetSpec struct {
 	TimeoutSeconds  int    `json:"timeout_seconds"`
 }
 
-// Target is an accepted spec with the identifier the server assigned to it.
+// Target is an accepted spec with the identifier the server assigned to it,
+// plus what the service currently believes about it.
 type Target struct {
 	ID int `json:"id"`
 	TargetSpec
+	State          State  `json:"state"`
+	LastResponseMs *int64 `json:"last_response_ms"` // null until the first check
+
+	disagree int // consecutive observations that disagree with State
 }
 
 // Interval is how often the target is checked.

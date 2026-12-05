@@ -1,0 +1,73 @@
+package api
+
+import (
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"testing"
+	"time"
+
+	"atad-project/internal/monitor"
+	"atad-project/internal/store"
+)
+
+// closedAddress returns a local address where nothing is listening.
+func closedAddress(t *testing.T) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	ln.Close()
+	return addr
+}
+
+func checkOnce(t *testing.T, s *Server, id int) checkResponse {
+	t.Helper()
+	rec := post(s, fmt.Sprintf("/targets/%d/check", id), "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("check status = %d, want 200 (body %s)", rec.Code, rec.Body)
+	}
+	var got checkResponse
+	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	return got
+}
+
+// The project's own manual test: after two failures out of the three needed,
+// every observation is down but the state is still up.
+func TestOfficialScenarioTwoFailuresStayUp(t *testing.T) {
+	s := New(time.Now(), store.New())
+	post(s, "/targets", fmt.Sprintf(
+		`{"name":"ghost","type":"tcp","address":%q,"interval_seconds":60,"timeout_seconds":2}`, closedAddress(t)))
+
+	for i := 1; i <= 2; i++ {
+		got := checkOnce(t, s, 1)
+		if got.Observed != monitor.StateDown || got.State != monitor.StateUp {
+			t.Fatalf("check %d = %+v, want observed down, state up", i, got)
+		}
+	}
+
+	var list []monitor.Target
+	_ = json.NewDecoder(do(t, s, http.MethodGet, "/targets").Body).Decode(&list)
+	if len(list) != 1 || list[0].State != monitor.StateUp || list[0].LastResponseMs == nil {
+		t.Fatalf("GET /targets = %+v, want ghost still up with a response time", list)
+	}
+
+	// The third failure in a row is the one that changes the state.
+	if got := checkOnce(t, s, 1); got.State != monitor.StateDown {
+		t.Errorf("third check = %+v, want state down", got)
+	}
+}
+
+func TestCheckUnknownTargetIs404(t *testing.T) {
+	s := New(time.Now(), store.New())
+	for _, path := range []string{"/targets/1/check", "/targets/abc/check", "/targets/-1/check"} {
+		if rec := post(s, path, ""); rec.Code != http.StatusNotFound {
+			t.Errorf("POST %s = %d, want 404", path, rec.Code)
+		}
+	}
+}
