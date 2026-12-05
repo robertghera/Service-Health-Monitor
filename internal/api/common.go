@@ -43,8 +43,8 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 </body></html>`, app, app, studentName, studentGroup, projectLine)
 }
 
-// handleReset discards everything the service holds. There is no state yet;
-// the target store, history and incidents will be cleared here as they arrive.
+// handleReset discards everything the service holds.
 func (s *Server) handleReset(w http.ResponseWriter, r *http.Request) {
+	s.store.Reset()
 	w.WriteHeader(http.StatusNoContent)
 }

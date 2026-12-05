@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"atad-project/internal/api"
+	"atad-project/internal/store"
 	"atad-project/internal/version"
 )
 
@@ -39,7 +40,7 @@ func run() error {
 
 	srv := &http.Server{
 		Addr:         ":8080",
-		Handler:      api.New(time.Now()),
+		Handler:      api.New(time.Now(), store.New()),
 		ReadTimeout:  10 * time.Second,
 		WriteTimeout: 10 * time.Second,
 		IdleTimeout:  60 * time.Second,

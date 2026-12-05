@@ -6,20 +6,21 @@ package api
 import (
 	"net/http"
 	"time"
+
+	"atad-project/internal/store"
 )
 
-// Server owns the routes. Dependencies (the target store, the checkers, the
-// scheduler) are added as fields as they are built, so main stays the only
-// place where the pieces are wired together.
+// Server owns the routes and the pieces they use.
 type Server struct {
 	started time.Time
+	store   *store.Store
 	mux     *http.ServeMux
 }
 
 // New builds the server and registers every route. started is when the process
 // came up; /health reports the time since then.
-func New(started time.Time) *Server {
-	s := &Server{started: started, mux: http.NewServeMux()}
+func New(started time.Time, st *store.Store) *Server {
+	s := &Server{started: started, store: st, mux: http.NewServeMux()}
 	s.routes()
 	return s
 }
@@ -35,6 +36,10 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /version", s.handleVersion)
 	s.mux.HandleFunc("GET /{$}", s.handleIndex)
 	s.mux.HandleFunc("POST /reset", s.handleReset)
+
+	// This project's routes.
+	s.mux.HandleFunc("POST /targets", s.handleCreateTarget)
+	s.mux.HandleFunc("GET /targets", s.handleListTargets)
 
 	// Anything not matched above gets the contract's JSON error instead of the
 	// standard library's plain-text 404.
