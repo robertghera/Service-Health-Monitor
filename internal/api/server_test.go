@@ -7,11 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"atad-project/internal/store"
 )
 
-// do sends one request to a fresh server and returns the recorded response.
 func do(t *testing.T, s *Server, method, path string) *httptest.ResponseRecorder {
 	t.Helper()
 	rec := httptest.NewRecorder()
@@ -20,7 +17,7 @@ func do(t *testing.T, s *Server, method, path string) *httptest.ResponseRecorder
 }
 
 func TestHealthReportsStatusAndUptime(t *testing.T) {
-	s := New(time.Now().Add(-5*time.Second), store.New())
+	s := newServerStarted(time.Now().Add(-5 * time.Second))
 	rec := do(t, s, http.MethodGet, "/health")
 
 	if rec.Code != http.StatusOK {
@@ -45,7 +42,7 @@ func TestHealthReportsStatusAndUptime(t *testing.T) {
 }
 
 func TestVersionHasContractFields(t *testing.T) {
-	rec := do(t, New(time.Now(), store.New()), http.MethodGet, "/version")
+	rec := do(t, newServer(), http.MethodGet, "/version")
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rec.Code)
@@ -62,7 +59,7 @@ func TestVersionHasContractFields(t *testing.T) {
 }
 
 func TestIndexNamesStudentAndProject(t *testing.T) {
-	rec := do(t, New(time.Now(), store.New()), http.MethodGet, "/")
+	rec := do(t, newServer(), http.MethodGet, "/")
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rec.Code)
@@ -79,7 +76,7 @@ func TestIndexNamesStudentAndProject(t *testing.T) {
 }
 
 func TestResetReturnsNoContent(t *testing.T) {
-	rec := do(t, New(time.Now(), store.New()), http.MethodPost, "/reset")
+	rec := do(t, newServer(), http.MethodPost, "/reset")
 
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("status = %d, want 204", rec.Code)
@@ -90,7 +87,7 @@ func TestResetReturnsNoContent(t *testing.T) {
 }
 
 func TestUnknownRouteGivesJSONNotFound(t *testing.T) {
-	rec := do(t, New(time.Now(), store.New()), http.MethodGet, "/no-such-route")
+	rec := do(t, newServer(), http.MethodGet, "/no-such-route")
 
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404", rec.Code)

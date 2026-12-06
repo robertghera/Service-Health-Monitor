@@ -1,5 +1,4 @@
-// Package check performs one check of one target and reports what it saw.
-// It does not decide whether the target is up: that is the state machine's job.
+// Package check runs one check of one target. Deciding the state is not its job.
 package check
 
 import (
@@ -12,14 +11,12 @@ import (
 	"atad-project/internal/monitor"
 )
 
-// Result is what a single check observed.
 type Result struct {
 	Up         bool
 	ResponseMs int64  // time the check took, also when it failed
 	Reason     string // why it was down; empty when up
 }
 
-// Run checks a target by the method its type asks for.
 func Run(t monitor.Target) Result {
 	if t.Type == monitor.KindHTTP {
 		return HTTP(t.Address, t.Timeout())
@@ -39,8 +36,8 @@ func TCP(address string, timeout time.Duration) Result {
 	return Result{Up: true, ResponseMs: ms}
 }
 
-// HTTP is up if a GET of url answers within timeout with a 2xx or 3xx status.
-// Redirects are followed, so the status judged is the final one.
+// HTTP is up if a GET answers within timeout with 2xx or 3xx, judged after
+// following redirects.
 func HTTP(url string, timeout time.Duration) Result {
 	client := &http.Client{Timeout: timeout}
 
@@ -58,7 +55,7 @@ func HTTP(url string, timeout time.Duration) Result {
 	return Result{Up: true, ResponseMs: ms}
 }
 
-// describe turns a network error into a short sentence for incidents and alerts.
+// describe gives the reason text used in incidents and alerts.
 func describe(err error, timeout time.Duration) string {
 	var netErr net.Error
 	if errors.As(err, &netErr) && netErr.Timeout() {

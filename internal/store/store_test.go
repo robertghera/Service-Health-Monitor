@@ -15,8 +15,8 @@ func spec(name string) monitor.TargetSpec {
 
 func TestIDsStartAtOneAndIncrease(t *testing.T) {
 	s := New()
-	a := s.AddTarget(spec("a"))
-	b := s.AddTarget(spec("b"))
+	a, _ := s.AddTarget(spec("a"))
+	b, _ := s.AddTarget(spec("b"))
 
 	if a.ID != 1 || b.ID != 2 {
 		t.Errorf("ids = %d, %d, want 1, 2", a.ID, b.ID)
@@ -47,7 +47,7 @@ func TestTargetByID(t *testing.T) {
 }
 
 func TestNewTargetStartsUpWithNoResponseTime(t *testing.T) {
-	got := New().AddTarget(spec("a"))
+	got, _ := New().AddTarget(spec("a"))
 	if got.State != monitor.StateUp || got.LastResponseMs != nil {
 		t.Errorf("new target = state %s, last %v, want up and nil", got.State, got.LastResponseMs)
 	}
@@ -65,7 +65,7 @@ func record(s *Store, id int, res check.Result, n int, from time.Time) time.Time
 	at := from
 	for i := range n {
 		at = from.Add(time.Duration(i) * time.Minute)
-		s.RecordCheck(id, res, at)
+		s.RecordCheck(id, s.Generation(), res, at)
 	}
 	return at
 }
@@ -79,7 +79,7 @@ func TestRecordCheckUpdatesStateAndResponseTime(t *testing.T) {
 	if got.State != monitor.StateDown || got.LastResponseMs == nil || *got.LastResponseMs != 7 {
 		t.Errorf("after %d failures = state %s, last %v, want down and 7", monitor.N, got.State, got.LastResponseMs)
 	}
-	if _, _, ok := s.RecordCheck(99, pass, t0); ok {
+	if _, _, ok := s.RecordCheck(99, s.Generation(), pass, t0); ok {
 		t.Error("RecordCheck found a target that does not exist")
 	}
 }
@@ -140,7 +140,21 @@ func TestResetClearsAndRestartsIDs(t *testing.T) {
 	if n := len(s.Incidents()); n != 0 {
 		t.Errorf("after reset there are %d incidents, want 0", n)
 	}
-	if got := s.AddTarget(spec("c")); got.ID != 1 {
+	if got, _ := s.AddTarget(spec("c")); got.ID != 1 {
 		t.Errorf("first id after reset = %d, want 1", got.ID)
+	}
+}
+
+func TestCheckFromBeforeResetIsRefused(t *testing.T) {
+	s := New()
+	_, oldGen := s.AddTarget(spec("old"))
+	s.Reset()
+	s.AddTarget(spec("new")) // id 1 again
+
+	if _, _, ok := s.RecordCheck(1, oldGen, fail, t0); ok {
+		t.Error("RecordCheck accepted a check from before the reset")
+	}
+	if got, _ := s.Target(1); got.Name != "new" || got.LastResponseMs != nil {
+		t.Errorf("new target = %+v, want it untouched", got)
 	}
 }

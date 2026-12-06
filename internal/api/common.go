@@ -43,8 +43,8 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 </body></html>`, app, app, studentName, studentGroup, projectLine)
 }
 
-// handleReset discards everything the service holds.
 func (s *Server) handleReset(w http.ResponseWriter, r *http.Request) {
+	s.sched.StopAll()
 	s.store.Reset()
 	w.WriteHeader(http.StatusNoContent)
 }

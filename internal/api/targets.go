@@ -7,7 +7,6 @@ import (
 	"atad-project/internal/monitor"
 )
 
-// handleCreateTarget handles POST /targets.
 func (s *Server) handleCreateTarget(w http.ResponseWriter, r *http.Request) {
 	var spec monitor.TargetSpec
 	if err := json.NewDecoder(r.Body).Decode(&spec); err != nil {
@@ -22,10 +21,11 @@ func (s *Server) handleCreateTarget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusCreated, s.store.AddTarget(spec))
+	t, gen := s.store.AddTarget(spec)
+	s.sched.Start(t, gen)
+	writeJSON(w, http.StatusCreated, t)
 }
 
-// handleListTargets handles GET /targets.
 func (s *Server) handleListTargets(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.store.Targets())
 }

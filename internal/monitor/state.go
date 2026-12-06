@@ -9,14 +9,11 @@ const (
 	StateDown State = "down"
 )
 
-// N is how many consecutive observations must disagree with the state before
-// the state changes.
+// N consecutive disagreeing observations change the state.
 const N = 3
 
-// Observe applies one observation to the target and reports whether the state
-// changed. An observation that agrees with the state resets the count, so
-// only N disagreeing observations in a row can change it: down, down, up, down
-// leaves an up target up.
+// Observe applies one observation and reports whether the state changed. An
+// agreeing observation resets the count: down, down, up, down stays up.
 func (t *Target) Observe(up bool) (changed bool) {
 	observed := StateDown
 	if up {

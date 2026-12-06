@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"atad-project/internal/monitor"
-	"atad-project/internal/store"
 )
 
 // closedAddress returns a local address where nothing is listening.
@@ -40,7 +39,7 @@ func checkOnce(t *testing.T, s *Server, id int) checkResponse {
 // The project's own manual test: after two failures out of the three needed,
 // every observation is down but the state is still up.
 func TestOfficialScenarioTwoFailuresStayUp(t *testing.T) {
-	s := New(time.Now(), store.New())
+	s := newServer()
 	post(s, "/targets", fmt.Sprintf(
 		`{"name":"ghost","type":"tcp","address":%q,"interval_seconds":60,"timeout_seconds":2}`, closedAddress(t)))
 
@@ -60,7 +59,6 @@ func TestOfficialScenarioTwoFailuresStayUp(t *testing.T) {
 		t.Fatalf("GET /incidents = %+v, want none after two failures", got)
 	}
 
-	// The third failure in a row is the one that changes the state.
 	if got := checkOnce(t, s, 1); got.State != monitor.StateDown {
 		t.Errorf("third check = %+v, want state down", got)
 	}
@@ -84,17 +82,36 @@ func incidents(t *testing.T, s *Server) []monitor.Incident {
 }
 
 func TestIncidentsEmptyIsJSONArray(t *testing.T) {
-	rec := do(t, New(time.Now(), store.New()), http.MethodGet, "/incidents")
+	rec := do(t, newServer(), http.MethodGet, "/incidents")
 	if body := rec.Body.String(); rec.Code != http.StatusOK || body != "[]\n" {
 		t.Errorf("GET /incidents = %d %q, want 200 []", rec.Code, body)
 	}
 }
 
 func TestCheckUnknownTargetIs404(t *testing.T) {
-	s := New(time.Now(), store.New())
+	s := newServer()
 	for _, path := range []string{"/targets/1/check", "/targets/abc/check", "/targets/-1/check"} {
 		if rec := post(s, path, ""); rec.Code != http.StatusNotFound {
 			t.Errorf("POST %s = %d, want 404", path, rec.Code)
 		}
+	}
+}
+
+// After /reset, the old target 1 must not keep being checked into the new one.
+func TestResetStopsOldTargetsBeingChecked(t *testing.T) {
+	s := newServer()
+	post(s, "/targets", fmt.Sprintf(
+		`{"name":"old","type":"tcp","address":%q,"interval_seconds":1,"timeout_seconds":1}`, closedAddress(t)))
+	if rec := post(s, "/reset", ""); rec.Code != http.StatusNoContent {
+		t.Fatalf("reset = %d, want 204", rec.Code)
+	}
+	post(s, "/targets", ghost) // id 1 again, 60 s interval
+
+	time.Sleep(1500 * time.Millisecond)
+
+	var list []monitor.Target
+	_ = json.NewDecoder(do(t, s, http.MethodGet, "/targets").Body).Decode(&list)
+	if len(list) != 1 || list[0].Name != "ghost" || list[0].LastResponseMs != nil {
+		t.Errorf("GET /targets = %+v, want ghost never checked", list)
 	}
 }

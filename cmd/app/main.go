@@ -1,9 +1,5 @@
-// Entry point for the Service Health Monitor.
-//
-// main only wires the pieces together and runs the HTTP server; the routes and
-// their handlers live in internal/api.
-//
-// --version must keep working. It prints one line of JSON and exits 0.
+// Entry point: wires the pieces together and runs the HTTP server.
+// --version must keep working: it prints one line of JSON and exits 0.
 package main
 
 import (
@@ -18,6 +14,7 @@ import (
 	"time"
 
 	"atad-project/internal/api"
+	"atad-project/internal/scheduler"
 	"atad-project/internal/store"
 	"atad-project/internal/version"
 )
@@ -38,18 +35,20 @@ func run() error {
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 
+	st := store.New()
+	sched := scheduler.New(st)
+	defer sched.StopAll()
+
 	srv := &http.Server{
 		Addr:        ":8080",
-		Handler:     api.New(time.Now(), store.New()),
+		Handler:     api.New(time.Now(), st, sched),
 		ReadTimeout: 10 * time.Second,
-		// Longer than the longest check (monitor.MaxTimeoutSeconds), because
-		// POST /targets/{id}/check answers only once its check has finished.
+		// Above monitor.MaxTimeoutSeconds: a manual check answers only when done.
 		WriteTimeout: 45 * time.Second,
 		IdleTimeout:  60 * time.Second,
 	}
 
-	// Shut down cleanly on Ctrl-C or on the signal Docker sends when stopping
-	// the container, so in-flight requests are allowed to finish.
+	// Ctrl-C or docker stop: let in-flight requests finish.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 

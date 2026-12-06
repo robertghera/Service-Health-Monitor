@@ -9,13 +9,22 @@ import (
 	"time"
 
 	"atad-project/internal/monitor"
+	"atad-project/internal/scheduler"
 	"atad-project/internal/store"
 )
 
 const ghost = `{"name":"ghost","type":"tcp","address":"127.0.0.1:9","interval_seconds":60,"timeout_seconds":2}`
 
-// post sends a JSON body; the project's examples always set Content-Type, but
-// the handler does not depend on it.
+func newServer() *Server {
+	return newServerStarted(time.Now())
+}
+
+func newServerStarted(started time.Time) *Server {
+	st := store.New()
+	return New(started, st, scheduler.New(st))
+}
+
+// post sets no Content-Type: the handler must not depend on it.
 func post(s *Server, path, body string) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
 	s.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, path, strings.NewReader(body)))
@@ -23,7 +32,7 @@ func post(s *Server, path, body string) *httptest.ResponseRecorder {
 }
 
 func TestCreateTargetReturns201WithID(t *testing.T) {
-	s := New(time.Now(), store.New())
+	s := newServer()
 	rec := post(s, "/targets", ghost)
 
 	if rec.Code != http.StatusCreated {
@@ -48,7 +57,7 @@ func TestCreateTargetRejectsBadInput(t *testing.T) {
 	}
 	for name, body := range cases {
 		t.Run(name, func(t *testing.T) {
-			rec := post(New(time.Now(), store.New()), "/targets", body)
+			rec := post(newServer(), "/targets", body)
 
 			if rec.Code != http.StatusBadRequest {
 				t.Fatalf("status = %d, want 400", rec.Code)
@@ -62,7 +71,7 @@ func TestCreateTargetRejectsBadInput(t *testing.T) {
 }
 
 func TestListTargets(t *testing.T) {
-	s := New(time.Now(), store.New())
+	s := newServer()
 
 	// An empty list is [], not null.
 	rec := do(t, s, http.MethodGet, "/targets")
@@ -84,7 +93,7 @@ func TestListTargets(t *testing.T) {
 }
 
 func TestResetClearsTargetsAndRestartsIDs(t *testing.T) {
-	s := New(time.Now(), store.New())
+	s := newServer()
 	post(s, "/targets", ghost)
 	post(s, "/targets", ghost)
 

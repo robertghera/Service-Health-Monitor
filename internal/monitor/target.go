@@ -1,6 +1,5 @@
-// Package monitor holds the domain of the service: what a target is, what makes
-// one valid, and (later) how observations turn into a state. It knows nothing
-// about HTTP or storage.
+// Package monitor is the domain: targets, validation and the state machine.
+// It knows nothing about HTTP or storage.
 package monitor
 
 import (
@@ -12,7 +11,6 @@ import (
 	"time"
 )
 
-// Kind is how a target is checked.
 type Kind string
 
 const (
@@ -20,21 +18,18 @@ const (
 	KindTCP  Kind = "tcp"
 )
 
-// Limits on what a target may ask for. They keep a single target from turning
-// the monitor into a load generator, or from being checked so rarely that the
-// N = 3 policy would take a day to notice anything.
+// Limits keep a target from making the monitor a load generator, or from being
+// checked so rarely that N = 3 takes a day to notice anything.
 const (
 	MaxNameLength      = 100
 	MinIntervalSeconds = 1
 	MaxIntervalSeconds = 86400 // one day
 	MinTimeoutSeconds  = 1
-	// A manual check runs inside an HTTP request, so a check must finish
-	// before the server's own write timeout of 45 s (see cmd/app/main.go).
+	// A manual check must finish within the server's 45 s write timeout.
 	MaxTimeoutSeconds = 30
 )
 
-// TargetSpec is what a client asks for when creating a target: the fields of
-// the POST /targets body, before the server has accepted them.
+// TargetSpec is the POST /targets body.
 type TargetSpec struct {
 	Name            string `json:"name"`
 	Type            Kind   `json:"type"`
@@ -43,8 +38,7 @@ type TargetSpec struct {
 	TimeoutSeconds  int    `json:"timeout_seconds"`
 }
 
-// Target is an accepted spec with the identifier the server assigned to it,
-// plus what the service currently believes about it.
+// Target is an accepted spec with its id and current state.
 type Target struct {
 	ID int `json:"id"`
 	TargetSpec
@@ -54,18 +48,15 @@ type Target struct {
 	disagree int // consecutive observations that disagree with State
 }
 
-// Interval is how often the target is checked.
 func (t Target) Interval() time.Duration {
 	return time.Duration(t.IntervalSeconds) * time.Second
 }
 
-// Timeout is how long one check may take before it counts as down.
 func (t Target) Timeout() time.Duration {
 	return time.Duration(t.TimeoutSeconds) * time.Second
 }
 
-// ValidationError says which field is wrong and why. The HTTP layer turns it
-// into a 400 with error code "validation".
+// ValidationError becomes a 400 "validation" in the HTTP layer.
 type ValidationError struct {
 	Field   string
 	Message string
@@ -79,17 +70,14 @@ func invalid(field, format string, args ...any) error {
 	return &ValidationError{Field: field, Message: fmt.Sprintf(format, args...)}
 }
 
-// Normalize trims surrounding whitespace from the text fields, so " api " and
-// "api" are the same name.
+// Normalize trims whitespace, so " api " and "api" are the same name.
 func (s TargetSpec) Normalize() TargetSpec {
 	s.Name = strings.TrimSpace(s.Name)
 	s.Address = strings.TrimSpace(s.Address)
 	return s
 }
 
-// Validate reports the first problem with the spec, or nil if it can be
-// accepted. It checks fields in the order they appear in the request body, so
-// the error a client sees is predictable.
+// Validate returns the first problem, in body field order, or nil.
 func (s TargetSpec) Validate() error {
 	if s.Name == "" {
 		return invalid("name", "is required")

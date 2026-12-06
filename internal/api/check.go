@@ -15,26 +15,25 @@ type checkResponse struct {
 	State      monitor.State `json:"state"`
 }
 
-// handleCheck handles POST /targets/{id}/check: one check now, applied to the
-// target's state exactly like a scheduled check would be.
 func (s *Server) handleCheck(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil {
 		notFound(w, "no target with id "+r.PathValue("id"))
 		return
 	}
+	// Read before Target, so a reset in between makes gen stale, not t.
+	gen := s.store.Generation()
 	t, ok := s.store.Target(id)
 	if !ok {
 		notFound(w, "no target with id "+r.PathValue("id"))
 		return
 	}
 
-	// The check itself runs without holding the store's lock: it can take up
-	// to the target's timeout.
+	// Outside the store lock: it can take up to the timeout.
 	res := check.Run(t)
 
-	t, _, ok = s.store.RecordCheck(id, res, time.Now().UTC())
-	if !ok { // removed by /reset while the check was running
+	t, _, ok = s.store.RecordCheck(id, gen, res, time.Now().UTC())
+	if !ok { // removed by /reset meanwhile
 		notFound(w, "no target with id "+r.PathValue("id"))
 		return
 	}

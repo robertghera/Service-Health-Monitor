@@ -12,31 +12,40 @@ import (
 	"atad-project/internal/monitor"
 )
 
-// Store is safe to use from several goroutines at once (HTTP handlers and,
-// later, the scheduler).
+// Store is safe for concurrent use.
 type Store struct {
 	mu             sync.Mutex
 	targets        []monitor.Target // kept in id order, because ids only grow
 	nextID         int
 	incidents      []monitor.Incident
 	nextIncidentID int
+
+	// gen counts resets: ids restart at 1, so a check begun before a reset
+	// is told apart by its older gen.
+	gen int
 }
 
-// New returns an empty store whose first ids will be 1.
 func New() *Store {
 	return &Store{nextID: 1, nextIncidentID: 1}
 }
 
-// AddTarget stores an already validated spec and returns it with its new id.
-func (s *Store) AddTarget(spec monitor.TargetSpec) monitor.Target {
+// AddTarget stores a validated spec; it returns the target and the generation.
+func (s *Store) AddTarget(spec monitor.TargetSpec) (monitor.Target, int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	// A new target is assumed up until N checks in a row say otherwise.
+	// Assumed up until N checks in a row say otherwise.
 	t := monitor.Target{ID: s.nextID, TargetSpec: spec, State: monitor.StateUp}
 	s.nextID++
 	s.targets = append(s.targets, t)
-	return t
+	return t, s.gen
+}
+
+// Generation changes on every reset.
+func (s *Store) Generation() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.gen
 }
 
 // Targets returns a copy of all targets, ordered by id.
@@ -49,7 +58,6 @@ func (s *Store) Targets() []monitor.Target {
 	return out
 }
 
-// Target returns the target with this id, and false if there is none.
 func (s *Store) Target(id int) (monitor.Target, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -62,17 +70,16 @@ func (s *Store) Target(id int) (monitor.Target, bool) {
 	return monitor.Target{}, false
 }
 
-// RecordCheck applies one check's result, made at time at, to a target. It
-// opens an incident when the state turns down and closes it when the state
-// turns up again. It returns the target as it is afterwards and whether its
-// state changed; ok is false if the target no longer exists.
-//
-// Doing all of this under the lock means two checks of the same target
-// arriving at once are applied one after the other, never interleaved.
-func (s *Store) RecordCheck(id int, res check.Result, at time.Time) (t monitor.Target, changed, ok bool) {
+// RecordCheck applies one check made at time at, opening an incident when the
+// state turns down and closing it on recovery. ok is false if the target is
+// gone or gen is stale. One lock throughout: two checks never interleave.
+func (s *Store) RecordCheck(id, gen int, res check.Result, at time.Time) (t monitor.Target, changed, ok bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	if gen != s.gen {
+		return monitor.Target{}, false, false
+	}
 	i := slices.IndexFunc(s.targets, func(t monitor.Target) bool { return t.ID == id })
 	if i < 0 {
 		return monitor.Target{}, false, false
@@ -104,8 +111,7 @@ func (s *Store) RecordCheck(id int, res check.Result, at time.Time) (t monitor.T
 	return *target, changed, true
 }
 
-// Incidents returns a copy of all incidents, newest first; incidents that
-// started at the same moment are ordered by ascending id.
+// Incidents returns a copy, newest first, ties by ascending id.
 func (s *Store) Incidents() []monitor.Incident {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -132,4 +138,5 @@ func (s *Store) Reset() {
 	s.nextID = 1
 	s.incidents = nil
 	s.nextIncidentID = 1
+	s.gen++
 }
