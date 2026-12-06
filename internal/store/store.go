@@ -97,6 +97,9 @@ func (s *Store) RecordCheck(id, gen int, res check.Result, at time.Time) (t moni
 	changed = target.Observe(res.Up)
 	ms := res.ResponseMs
 	target.LastResponseMs = &ms
+	if res.CertExpiresAt != nil {
+		target.CertExpiresAt = res.CertExpiresAt
+	}
 
 	if changed && target.State == monitor.StateDown {
 		s.incidents = append(s.incidents, monitor.Incident{

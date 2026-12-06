@@ -73,3 +73,35 @@ func TestHTTP(t *testing.T) {
 		})
 	}
 }
+
+func TestCertExpiring(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	cases := []struct {
+		left time.Duration
+		down bool
+	}{
+		{30 * 24 * time.Hour, false},
+		{7 * 24 * time.Hour, false},
+		{7*24*time.Hour - time.Minute, true},
+		{2 * 24 * time.Hour, true}, // expires on Tuesday: already failing
+	}
+	for _, c := range cases {
+		reason := certExpiring(now.Add(c.left), now)
+		if (reason != "") != c.down {
+			t.Errorf("expiring in %v: reason %q, want down=%v", c.left, reason, c.down)
+		}
+	}
+	if got := certExpiring(now.Add(48*time.Hour), now); !strings.Contains(got, "2026-12-08") {
+		t.Errorf("reason %q should name the expiry date", got)
+	}
+}
+
+func TestHTTPSWithUntrustedCertificateIsDown(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer srv.Close()
+
+	got := HTTP(srv.URL, time.Second)
+	if got.Up || !strings.Contains(got.Reason, "certificate") {
+		t.Errorf("HTTP = %+v, want down with a certificate reason", got)
+	}
+}

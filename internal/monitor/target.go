@@ -42,8 +42,9 @@ type TargetSpec struct {
 type Target struct {
 	ID int `json:"id"`
 	TargetSpec
-	State          State  `json:"state"`
-	LastResponseMs *int64 `json:"last_response_ms"` // null until the first check
+	State          State      `json:"state"`
+	LastResponseMs *int64     `json:"last_response_ms"` // null until the first check
+	CertExpiresAt  *time.Time `json:"cert_expires_at"`  // null unless https
 
 	disagree int // consecutive observations that disagree with State
 }
