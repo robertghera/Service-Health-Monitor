@@ -3,9 +3,18 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"time"
 
 	"atad-project/internal/monitor"
 )
+
+// targetView is a target as GET /targets lists it, with its uptime over the
+// default period, which is stated alongside.
+type targetView struct {
+	monitor.Target
+	UptimePercent *float64 `json:"uptime_percent"`
+	UptimePeriod  period   `json:"uptime_period"`
+}
 
 func (s *Server) handleCreateTarget(w http.ResponseWriter, r *http.Request) {
 	var spec monitor.TargetSpec
@@ -27,5 +36,14 @@ func (s *Server) handleCreateTarget(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListTargets(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, s.store.Targets())
+	now := time.Now().UTC()
+	p := period{From: now.Add(-defaultPeriod), To: now}
+
+	targets := s.store.Targets()
+	out := make([]targetView, len(targets))
+	for i, t := range targets {
+		checks, up, _ := s.store.Uptime(t.ID, p.From, p.To)
+		out[i] = targetView{Target: t, UptimePercent: monitor.UptimePercent(up, checks), UptimePeriod: p}
+	}
+	writeJSON(w, http.StatusOK, out)
 }

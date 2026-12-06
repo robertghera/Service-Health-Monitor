@@ -158,3 +158,32 @@ func TestCheckFromBeforeResetIsRefused(t *testing.T) {
 		t.Errorf("new target = %+v, want it untouched", got)
 	}
 }
+
+func TestUptimeCountsOnlyChecksInsideThePeriod(t *testing.T) {
+	s := New()
+	s.AddTarget(spec("a"))
+	s.AddTarget(spec("b"))
+	record(s, 1, fail, 2, t0)                    // t0, t0+1m
+	record(s, 1, pass, 3, t0.Add(2*time.Minute)) // t0+2m .. t0+4m
+	record(s, 2, fail, 5, t0)                    // other target
+
+	checks, up, ok := s.Uptime(1, t0.Add(time.Minute), t0.Add(4*time.Minute))
+	if !ok || checks != 4 || up != 3 {
+		t.Errorf("Uptime = %d checks, %d up, %v; want 4, 3, true (both ends included)", checks, up, ok)
+	}
+	if _, _, ok := s.Uptime(9, t0, t0.Add(time.Hour)); ok {
+		t.Error("Uptime found a target that does not exist")
+	}
+}
+
+func TestResetClearsHistory(t *testing.T) {
+	s := New()
+	s.AddTarget(spec("a"))
+	record(s, 1, pass, 3, t0)
+	s.Reset()
+	s.AddTarget(spec("b"))
+
+	if checks, _, _ := s.Uptime(1, t0, t0.Add(time.Hour)); checks != 0 {
+		t.Errorf("checks after reset = %d, want 0", checks)
+	}
+}

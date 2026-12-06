@@ -37,6 +37,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /targets", s.handleCreateTarget)
 	s.mux.HandleFunc("GET /targets", s.handleListTargets)
 	s.mux.HandleFunc("POST /targets/{id}/check", s.handleCheck)
+	s.mux.HandleFunc("GET /targets/{id}/uptime", s.handleUptime)
 	s.mux.HandleFunc("GET /incidents", s.handleIncidents)
 
 	// JSON 404 instead of the standard library's plain text.

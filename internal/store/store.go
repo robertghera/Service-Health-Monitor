@@ -19,10 +19,17 @@ type Store struct {
 	nextID         int
 	incidents      []monitor.Incident
 	nextIncidentID int
+	history        []checkRecord
 
 	// gen counts resets: ids restart at 1, so a check begun before a reset
 	// is told apart by its older gen.
 	gen int
+}
+
+type checkRecord struct {
+	targetID int
+	at       time.Time
+	up       bool
 }
 
 func New() *Store {
@@ -85,6 +92,7 @@ func (s *Store) RecordCheck(id, gen int, res check.Result, at time.Time) (t moni
 		return monitor.Target{}, false, false
 	}
 	target := &s.targets[i]
+	s.history = append(s.history, checkRecord{targetID: id, at: at, up: res.Up})
 
 	changed = target.Observe(res.Up)
 	ms := res.ResponseMs
@@ -129,6 +137,26 @@ func (s *Store) Incidents() []monitor.Incident {
 	return out
 }
 
+// Uptime counts the checks of a target made in [from, to], and how many were
+// up. ok is false if there is no such target.
+func (s *Store) Uptime(id int, from, to time.Time) (checks, up int, ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if !slices.ContainsFunc(s.targets, func(t monitor.Target) bool { return t.ID == id }) {
+		return 0, 0, false
+	}
+	for _, c := range s.history {
+		if c.targetID == id && !c.at.Before(from) && !c.at.After(to) {
+			checks++
+			if c.up {
+				up++
+			}
+		}
+	}
+	return checks, up, true
+}
+
 // Reset discards everything and makes the next ids 1 again.
 func (s *Store) Reset() {
 	s.mu.Lock()
@@ -138,5 +166,6 @@ func (s *Store) Reset() {
 	s.nextID = 1
 	s.incidents = nil
 	s.nextIncidentID = 1
+	s.history = nil
 	s.gen++
 }
