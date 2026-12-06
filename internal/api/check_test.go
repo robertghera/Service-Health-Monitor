@@ -56,10 +56,37 @@ func TestOfficialScenarioTwoFailuresStayUp(t *testing.T) {
 	if len(list) != 1 || list[0].State != monitor.StateUp || list[0].LastResponseMs == nil {
 		t.Fatalf("GET /targets = %+v, want ghost still up with a response time", list)
 	}
+	if got := incidents(t, s); len(got) != 0 {
+		t.Fatalf("GET /incidents = %+v, want none after two failures", got)
+	}
 
 	// The third failure in a row is the one that changes the state.
 	if got := checkOnce(t, s, 1); got.State != monitor.StateDown {
 		t.Errorf("third check = %+v, want state down", got)
+	}
+	got := incidents(t, s)
+	if len(got) != 1 || got[0].TargetID != 1 || got[0].EndedAt != nil || got[0].Observed == "" {
+		t.Errorf("GET /incidents = %+v, want one open incident for target 1", got)
+	}
+}
+
+func incidents(t *testing.T, s *Server) []monitor.Incident {
+	t.Helper()
+	rec := do(t, s, http.MethodGet, "/incidents")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /incidents status = %d, want 200", rec.Code)
+	}
+	var got []monitor.Incident
+	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	return got
+}
+
+func TestIncidentsEmptyIsJSONArray(t *testing.T) {
+	rec := do(t, New(time.Now(), store.New()), http.MethodGet, "/incidents")
+	if body := rec.Body.String(); rec.Code != http.StatusOK || body != "[]\n" {
+		t.Errorf("GET /incidents = %d %q, want 200 []", rec.Code, body)
 	}
 }
 

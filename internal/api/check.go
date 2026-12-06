@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 	"strconv"
+	"time"
 
 	"atad-project/internal/check"
 	"atad-project/internal/monitor"
@@ -32,7 +33,7 @@ func (s *Server) handleCheck(w http.ResponseWriter, r *http.Request) {
 	// to the target's timeout.
 	res := check.Run(t)
 
-	t, ok = s.store.RecordCheck(id, res.Up, res.ResponseMs)
+	t, _, ok = s.store.RecordCheck(id, res, time.Now().UTC())
 	if !ok { // removed by /reset while the check was running
 		notFound(w, "no target with id "+r.PathValue("id"))
 		return

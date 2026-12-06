@@ -1,8 +1,11 @@
 package store
 
 import (
+	"strings"
 	"testing"
+	"time"
 
+	"atad-project/internal/check"
 	"atad-project/internal/monitor"
 )
 
@@ -50,19 +53,77 @@ func TestNewTargetStartsUpWithNoResponseTime(t *testing.T) {
 	}
 }
 
+var (
+	fail = check.Result{Up: false, ResponseMs: 7, Reason: "connection refused"}
+	pass = check.Result{Up: true, ResponseMs: 3}
+	t0   = time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+)
+
+// record applies the same result n times, one minute apart starting at from,
+// and returns the time of the last one.
+func record(s *Store, id int, res check.Result, n int, from time.Time) time.Time {
+	at := from
+	for i := range n {
+		at = from.Add(time.Duration(i) * time.Minute)
+		s.RecordCheck(id, res, at)
+	}
+	return at
+}
+
 func TestRecordCheckUpdatesStateAndResponseTime(t *testing.T) {
 	s := New()
 	s.AddTarget(spec("a"))
+	record(s, 1, fail, monitor.N, t0)
 
-	var got monitor.Target
-	for range monitor.N {
-		got, _ = s.RecordCheck(1, false, 7)
-	}
+	got, _ := s.Target(1)
 	if got.State != monitor.StateDown || got.LastResponseMs == nil || *got.LastResponseMs != 7 {
 		t.Errorf("after %d failures = state %s, last %v, want down and 7", monitor.N, got.State, got.LastResponseMs)
 	}
-	if _, ok := s.RecordCheck(99, true, 1); ok {
+	if _, _, ok := s.RecordCheck(99, pass, t0); ok {
 		t.Error("RecordCheck found a target that does not exist")
+	}
+}
+
+func TestNoIncidentBeforeTheStateChanges(t *testing.T) {
+	s := New()
+	s.AddTarget(spec("a"))
+	record(s, 1, fail, monitor.N-1, t0)
+
+	if got := s.Incidents(); len(got) != 0 {
+		t.Errorf("incidents after %d failures = %+v, want none", monitor.N-1, got)
+	}
+}
+
+func TestIncidentOpensOnDownAndClosesOnRecovery(t *testing.T) {
+	s := New()
+	s.AddTarget(spec("a"))
+	downAt := record(s, 1, fail, monitor.N, t0)
+
+	open := s.Incidents()
+	if len(open) != 1 || open[0].EndedAt != nil || !open[0].StartedAt.Equal(downAt) ||
+		open[0].TargetName != "a" || !strings.Contains(open[0].Observed, "connection refused") {
+		t.Fatalf("open incident = %+v, want one open incident for a, started %v", open, downAt)
+	}
+
+	upAt := record(s, 1, pass, monitor.N, downAt.Add(time.Minute))
+	closed := s.Incidents()
+	if len(closed) != 1 || closed[0].EndedAt == nil || !closed[0].EndedAt.Equal(upAt) {
+		t.Errorf("closed incident = %+v, want ended at %v", closed, upAt)
+	}
+}
+
+func TestIncidentsNewestFirstTiesByID(t *testing.T) {
+	s := New()
+	s.AddTarget(spec("a"))
+	s.AddTarget(spec("b"))
+	s.AddTarget(spec("c"))
+	record(s, 1, fail, monitor.N, t0)                // incident 1, earliest
+	record(s, 2, fail, monitor.N, t0.Add(time.Hour)) // incident 2, same start as 3
+	record(s, 3, fail, monitor.N, t0.Add(time.Hour)) // incident 3
+
+	got := s.Incidents()
+	if len(got) != 3 || got[0].ID != 2 || got[1].ID != 3 || got[2].ID != 1 {
+		t.Errorf("order = %+v, want ids 2, 3, 1", got)
 	}
 }
 
@@ -70,10 +131,14 @@ func TestResetClearsAndRestartsIDs(t *testing.T) {
 	s := New()
 	s.AddTarget(spec("a"))
 	s.AddTarget(spec("b"))
+	record(s, 1, fail, monitor.N, t0)
 	s.Reset()
 
 	if n := len(s.Targets()); n != 0 {
 		t.Errorf("after reset there are %d targets, want 0", n)
+	}
+	if n := len(s.Incidents()); n != 0 {
+		t.Errorf("after reset there are %d incidents, want 0", n)
 	}
 	if got := s.AddTarget(spec("c")); got.ID != 1 {
 		t.Errorf("first id after reset = %d, want 1", got.ID)
