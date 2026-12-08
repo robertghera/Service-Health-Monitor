@@ -1,10 +1,12 @@
 package scheduler
 
 import (
+	"log/slog"
 	"net"
 	"testing"
 	"time"
 
+	"atad-project/internal/alert"
 	"atad-project/internal/monitor"
 	"atad-project/internal/store"
 )
@@ -34,7 +36,7 @@ func checked(st *store.Store) bool {
 
 func TestFirstCheckComesOneIntervalLater(t *testing.T) {
 	st := store.New()
-	s := New(st)
+	s := New(st, alert.New(slog.New(slog.DiscardHandler), ""))
 	defer s.StopAll()
 	s.Start(oneSecond(t, st))
 
@@ -54,7 +56,7 @@ func TestFirstCheckComesOneIntervalLater(t *testing.T) {
 
 func TestStopAllStopsChecks(t *testing.T) {
 	st := store.New()
-	s := New(st)
+	s := New(st, alert.New(slog.New(slog.DiscardHandler), ""))
 	s.Start(oneSecond(t, st))
 	s.StopAll()
 

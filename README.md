@@ -31,6 +31,13 @@ see `docs/architecture.md` for what is done and what is not.
 docker run --rm -p 8080:8080 ghcr.io/robertghera/service-health-monitor:latest
 ```
 
+Alerts always go to the log. To also POST them as JSON to a webhook (a Slack
+or Mattermost incoming webhook works as is), set `ALERT_WEBHOOK_URL`:
+
+```
+docker run --rm -p 8080:8080 -e ALERT_WEBHOOK_URL=https://example.com/hook ghcr.io/robertghera/service-health-monitor:latest
+```
+
 To build and run without Docker (Go 1.27):
 
 ```

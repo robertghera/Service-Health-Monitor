@@ -3,9 +3,7 @@ package api
 import (
 	"net/http"
 	"strconv"
-	"time"
 
-	"atad-project/internal/check"
 	"atad-project/internal/monitor"
 )
 
@@ -29,10 +27,7 @@ func (s *Server) handleCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Outside the store lock: it can take up to the timeout.
-	res := check.Run(t)
-
-	t, _, ok = s.store.RecordCheck(id, gen, res, time.Now().UTC())
+	res, t, ok := s.sched.Check(t, gen)
 	if !ok { // removed by /reset meanwhile
 		notFound(w, "no target with id "+r.PathValue("id"))
 		return

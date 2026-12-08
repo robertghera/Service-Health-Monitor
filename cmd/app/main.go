@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"atad-project/internal/alert"
 	"atad-project/internal/api"
 	"atad-project/internal/scheduler"
 	"atad-project/internal/store"
@@ -36,7 +37,7 @@ func run() error {
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 
 	st := store.New()
-	sched := scheduler.New(st)
+	sched := scheduler.New(st, alert.New(log, os.Getenv("ALERT_WEBHOOK_URL")))
 	defer sched.StopAll()
 
 	srv := &http.Server{

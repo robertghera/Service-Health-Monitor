@@ -3,7 +3,6 @@
 package store
 
 import (
-	"fmt"
 	"slices"
 	"sync"
 	"time"
@@ -107,7 +106,7 @@ func (s *Store) RecordCheck(id, gen int, res check.Result, at time.Time) (t moni
 			TargetID:   target.ID,
 			TargetName: target.Name,
 			StartedAt:  at,
-			Observed:   fmt.Sprintf("%d checks in a row failed, the last with: %s", monitor.N, res.Reason),
+			Observed:   monitor.DownReason(res.Reason),
 		})
 		s.nextIncidentID++
 	}

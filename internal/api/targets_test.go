@@ -2,12 +2,14 @@ package api
 
 import (
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"atad-project/internal/alert"
 	"atad-project/internal/monitor"
 	"atad-project/internal/scheduler"
 	"atad-project/internal/store"
@@ -20,8 +22,12 @@ func newServer() *Server {
 }
 
 func newServerStarted(started time.Time) *Server {
+	return newServerAlerting(started, "")
+}
+
+func newServerAlerting(started time.Time, webhookURL string) *Server {
 	st := store.New()
-	return New(started, st, scheduler.New(st))
+	return New(started, st, scheduler.New(st, alert.New(slog.New(slog.DiscardHandler), webhookURL)))
 }
 
 // post sets no Content-Type: the handler must not depend on it.
