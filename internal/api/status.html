@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="60">
+<title>Service status</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 42rem; margin: 2rem auto; padding: 0 1rem; color: #222; line-height: 1.5; }
+  .summary { font-size: 1.4rem; font-weight: 600; }
+  ul { list-style: none; padding: 0; }
+  li { border: 1px solid #ddd; border-radius: 6px; padding: .75rem 1rem; margin-bottom: .5rem; }
+  .badge { float: right; font-weight: 600; }
+  .up { color: #1a7f37; }
+  .down { color: #c62828; }
+  .unknown { color: #666; }
+  .small { color: #666; font-size: .9rem; }
+</style>
+</head>
+<body>
+<h1>Service status</h1>
+<p class="summary">{{.Summary}}</p>
+
+{{if .Services}}
+<ul>
+{{range .Services}}
+  <li><span class="badge {{.Class}}">{{.Status}}</span><strong>{{.Name}}</strong><br>
+  <span class="small">{{.Uptime}}</span></li>
+{{end}}
+</ul>
+{{end}}
+
+<h2>Past problems</h2>
+{{if .Incidents}}
+<ul>
+{{range .Incidents}}
+  <li><strong>{{.Name}}</strong> stopped working on {{.Started}}.
+  {{if .Ended}}It was working again on {{.Ended}}, after {{.Lasted}}.{{else}}<span class="down">It is still not working.</span>{{end}}<br>
+  <span class="small">What the monitor saw: {{.Observed}}</span></li>
+{{end}}
+</ul>
+{{else}}
+<p>No problems recorded.</p>
+{{end}}
+
+<h2>How to read this page</h2>
+<p class="small">A service counts as not working only after {{.N}} checks in a row fail,
+and as working again after {{.N}} checks in a row succeed, so one slow or lost answer
+is not reported as a problem. The times shown are when the monitor was sure;
+a problem may have started up to two checks earlier. The percentages count only
+the checks made since the monitor last started.</p>
+<p class="small">Updated {{.Updated}}. This page refreshes every minute.</p>
+</body>
+</html>
