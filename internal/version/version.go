@@ -15,7 +15,7 @@ import (
 // Set by the linker via -ldflags in the Dockerfile; see the ARG lines there.
 var (
 	App     = "service-health-monitor"
-	Version = "0.0.0-dev"
+	Version = "0.1.0"
 	Commit  = ""
 	BuiltAt = ""
 )
@@ -33,6 +33,10 @@ type Info struct {
 // the binary itself, so a local build still reports something truthful.
 func Current() Info {
 	commit := Commit
+	// CI passes the full github.sha; the contract asks for the short one.
+	if len(commit) > 7 {
+		commit = commit[:7]
+	}
 	if commit == "" {
 		if bi, ok := debug.ReadBuildInfo(); ok {
 			for _, s := range bi.Settings {

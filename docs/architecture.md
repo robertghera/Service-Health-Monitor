@@ -1,7 +1,7 @@
 # Architecture note
 
-Service Health Monitor - project 7. This note describes the design as it
-stands and as it is planned; the last section says plainly what is not built.
+Service Health Monitor - project 7. This note describes the design as built;
+the last section says what is not built and what was dropped.
 
 ## The shape
 
@@ -9,38 +9,46 @@ stands and as it is planned; the last section says plainly what is not built.
 HTTP request
    │
    ▼
-internal/api        routes, JSON decoding/encoding, error shape
+internal/api        routes, JSON in/out, error shape, the /status page
    │
-   ├──► internal/monitor    Target, validation, the state machine (N = 3)
-   ├──► internal/store      targets, check history, incidents (in memory)
-   └──► internal/check      one check of one target: TCP, HTTP, TLS expiry
-                                   ▲
-internal/scheduler ────────────────┘  one goroutine per target, on its interval
+   ├──► internal/store       targets, check history, incidents (in memory)
    │
-   ▼
-internal/alert      notifiers (log, webhook), called only on a state change
+   └──► internal/scheduler   Check: the one path every check goes through
+           │                 Start: one goroutine per target, on its interval
+           ├──► internal/check     one check: TCP connect, or HTTP GET plus
+           │                       certificate expiry for https
+           ├──► internal/store     RecordCheck: apply the result under one lock
+           │      └─ internal/monitor   Target, validation, state machine (N = 3)
+           └──► internal/alert     log always, webhook if ALERT_WEBHOOK_URL is set
 ```
 
 `cmd/app` builds these pieces and wires them together; nothing else knows how
 the others are constructed.
 
-A manual check (`POST /targets/{id}/check`) and a scheduled check go through
-the same path: the checker produces an **observation** (up or down, response
-time, reason), the state machine applies it to the target's **state**, and only
-if the state changed is an incident opened or closed and an alert sent. The
-observation is what one check saw; the state is what the service believes.
+A manual check (`POST /targets/{id}/check`) and a scheduled tick both call
+`scheduler.Check`. The checker produces an **observation** (up or down,
+response time, reason). `store.RecordCheck` stores it in the history and
+applies it to the target's **state**; if the state changed it opens or closes
+an incident, under the same lock. Only then, and only on a change, is an alert
+sent, on failure and on recovery. The observation is what one check saw; the
+state is what the service believes.
 
 ## The data
 
-- **Targets:** name, type (`http` or `tcp`), address, interval, timeout, plus
-  the current state and the count of consecutive disagreeing observations.
-- **Check history:** one record per check (time, observed, response time).
-  Uptime for a period is computed from the records inside that period.
-- **Incidents:** start time, end time (empty while open), what was observed.
+- **Targets:** name, type (`http` or `tcp`), address, interval, timeout, the
+  current state (starts `up`), the count of consecutive disagreeing
+  observations, the last response time and, for https, the certificate expiry.
+- **Check history:** one record per check (target, time, up or down). Uptime
+  for a period is counted from the records inside that period, both ends
+  included, never over all time.
+- **Incidents:** target, start, end (empty while open), and what was observed.
+  The times are when the monitor confirmed the change (the 3rd check), so the
+  real outage began up to two intervals earlier.
 
-Everything is held in memory behind a mutex for now, so a restart loses it and
-uptime starts again from nothing. Moving to SQLite, so that a restart does not
-reset uptime, is planned once the in-memory version is complete.
+Everything lives in memory, in one store behind one mutex. **Nothing survives
+a restart:** targets, history and incidents are gone, and uptime starts again
+from no checks (reported as `null`, not 100%). `/reset` does the same without a
+restart, and also stops every scheduler goroutine.
 
 ## Three decisions
 
@@ -48,21 +56,31 @@ reset uptime, is planned once the in-memory version is complete.
    `http.ServeMux` matches methods and path parameters (`POST /targets/{id}/check`),
    which is everything this service needs. Rejected chi: one less dependency,
    and nothing it adds is used here.
-2. **The state machine is a pure function, not part of a handler or the
-   scheduler.** It takes the current state and one observation and returns the
-   new state and whether it changed. Rejected putting the logic in the handler:
-   the manual check and the scheduler would each need a copy, and the rule that
-   matters most in the project would be the hardest one to test.
-3. **Initial state is `up`.** A new target is assumed up until 3 consecutive
-   checks say otherwise. Rejected an `unknown` state: it would need its own
-   rules for leaving it, and the project's own test expects `up` after two
-   failures.
+2. **The state machine lives in the domain, as `Target.Observe`, and counts
+   consecutive observations.** It is called only from `store.RecordCheck`, so
+   the manual route and the scheduler cannot apply the rule differently, and
+   its counter is unexported, so no other package can change it. Rejected
+   putting it in a handler (the scheduler would need a copy) and a sliding
+   window ("3 of the last 5"), which lets a flapping service change state
+   without ever failing 3 times in a row.
+3. **In memory, no database.** A restart resets uptime, and the service says
+   so: uptime is only ever claimed over checks this process made. Rejected
+   SQLite: it was planned, but it adds a dependency, a schema and a second way
+   for `/reset` to go wrong, and the course allows either answer when it is
+   stated.
 
 ## What is not built yet
 
-Built: the four common routes (`/health`, `/version`, `/`, `/reset`), the JSON
-error helpers, and their tests. CI runs vet and tests before building the image.
+Every route in the project description is built: targets, manual checks,
+incidents, uptime over a period and `/status`, with TCP, HTTP and certificate
+expiry checks, a per-target scheduler and alerts by log and webhook.
 
-Not built: targets and their validation, the TCP/HTTP/TLS checkers, the state
-machine, manual checks, the scheduler, incidents, alerting, uptime, the status
-page and persistence. `/reset` returns 204 but has no state to clear yet.
+Not built, on purpose:
+
+- **Persistence.** Dropped (decision 3); a restart starts from nothing.
+- **Deleting or editing a target.** Not in the project's routes.
+- **Retrying a failed webhook.** A failed or full-queue webhook is logged as an
+  error and dropped; queued webhooks are lost on exit. The log alert is always
+  written.
+- **Pruning the check history.** It grows by one record per check (about
+  1440 a day per target at a 60 s interval); a restart is the only cleanup.

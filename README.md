@@ -21,9 +21,24 @@ When a target's state changes, the monitor records an incident and sends an
 alert, on failure and on recovery. It computes uptime over a stated period and
 publishes a status page written for people who are not operators.
 
-**Current state:** only the common routes from the ATAD template exist so far
-(`/health`, `/version`, `/`, `/reset`). The monitoring routes are being built;
-see `docs/architecture.md` for what is done and what is not.
+An `https` target is also judged by its certificate: one that expires within
+7 days counts as a failed check. Everything is kept in memory, so a restart
+starts from nothing; `docs/architecture.md` describes the design.
+
+## Routes
+
+| Route | Method | What it does |
+|---|---|---|
+| `/health` | GET | `{"status":"ok","uptime_seconds":...}` |
+| `/version` | GET | app, version, commit and build time |
+| `/` | GET | HTML page naming the app, student and project |
+| `/reset` | POST | 204, discards every target, check and incident |
+| `/targets` | POST | add a target, returns 201 |
+| `/targets` | GET | targets with state, last response time and uptime (last 24 h) |
+| `/targets/{id}/check` | POST | one check now: `observed`, `response_ms`, `state` |
+| `/targets/{id}/uptime` | GET | `?from=&to=` (`YYYY-MM-DD` or ISO 8601), defaults to the last 24 h |
+| `/incidents` | GET | incidents, newest first |
+| `/status` | GET | HTML status page for people who are not operators |
 
 ## How to run it
 
@@ -63,3 +78,19 @@ Content-Type: application/json
 
 {"status":"ok","uptime_seconds":3}
 ```
+
+The project's own test: a target that cannot answer, checked twice.
+
+```
+curl.exe -i -H "Content-Type: application/json" -d '{"name":"ghost","type":"tcp","address":"127.0.0.1:9","interval_seconds":60,"timeout_seconds":2}' http://localhost:8080/targets
+curl.exe -i -X POST http://localhost:8080/targets/1/check
+curl.exe -i -X POST http://localhost:8080/targets/1/check
+curl.exe -i http://localhost:8080/targets
+curl.exe -i http://localhost:8080/incidents
+```
+
+Both checks answer `"observed":"down"` but `"state":"up"`, and `/incidents` is
+`[]`: two failures out of the three needed are not an outage. A third check
+turns the state `down`, opens an incident and logs an `ALERT` line. Open
+<http://localhost:8080/status> to see the same thing written for a
+non-operator.
