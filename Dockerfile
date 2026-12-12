@@ -39,7 +39,11 @@ LABEL org.opencontainers.image.title="Service Health Monitor" \
 
 # Run as an unprivileged user. A container process that does not need root
 # should not have it.
-RUN adduser -D -u 10001 app
+RUN adduser -D -u 10001 app && mkdir /data && chown app /data
+
+# The SQLite database. Mount a volume on /data to keep it when the container
+# is replaced.
+ENV DB_PATH=/data/monitor.db
 
 COPY --from=build /app /usr/local/bin/app
 USER app

@@ -30,6 +30,12 @@ type serviceRow struct {
 	Status string
 	Class  string
 	Uptime string
+	Bars   []bar
+}
+
+type bar struct {
+	Class string
+	Title string
 }
 
 type incidentRow struct {
@@ -40,9 +46,12 @@ type incidentRow struct {
 	Observed string
 }
 
+// days is how many daily bars the status page draws, today included.
+const days = 30
+
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().UTC()
-	from := now.Add(-defaultPeriod)
+	from := time.Date(now.Year(), now.Month(), now.Day()-(days-1), 0, 0, 0, 0, time.UTC)
 
 	data := statusData{N: monitor.N, Updated: readableTime(now)}
 	down := 0
@@ -58,11 +67,12 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 
 		checks, up, _ := s.store.Uptime(t.ID, from, now)
 		if p := monitor.UptimePercent(up, checks); p != nil {
-			row.Uptime = fmt.Sprintf("Worked in %s%% of %d checks in the last 24 hours",
-				strconv.FormatFloat(*p, 'f', -1, 64), checks)
+			row.Uptime = fmt.Sprintf("Worked in %s%% of %d checks in the last %d days",
+				strconv.FormatFloat(*p, 'f', -1, 64), checks, days)
 		} else {
-			row.Uptime = "No checks in the last 24 hours"
+			row.Uptime = fmt.Sprintf("No checks in the last %d days", days)
 		}
+		row.Bars = s.dayBars(t.ID, from, now)
 		data.Services = append(data.Services, row)
 	}
 
@@ -88,6 +98,42 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_ = statusPage.Execute(w, data)
+}
+
+// dayBars draws one bar per UTC day from midnight at from, oldest first; the
+// last bar is today so far.
+func (s *Server) dayBars(id int, from, now time.Time) []bar {
+	bars := make([]bar, days)
+	for i := range bars {
+		start := from.AddDate(0, 0, i)
+		end := start.AddDate(0, 0, 1).Add(-time.Microsecond) // Uptime includes both ends and stores µs; count an edge check once
+		if i == days-1 {
+			end = now
+		}
+
+		checks, up, _ := s.store.Uptime(id, start, end)
+		bars[i].Class = barClass(checks, up)
+		day := start.Format("2 Jan 2006") + ": "
+		if checks == 0 {
+			bars[i].Title = day + "no checks"
+		} else {
+			bars[i].Title = day + fmt.Sprintf("%d of %d checks worked", up, checks)
+		}
+	}
+	return bars
+}
+
+func barClass(checks, up int) string {
+	switch {
+	case checks == 0:
+		return "none"
+	case up == checks:
+		return "ok"
+	case up == 0:
+		return "bad"
+	default:
+		return "some"
+	}
 }
 
 func readableTime(t time.Time) string {

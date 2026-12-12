@@ -22,6 +22,16 @@ func listening(t *testing.T) string {
 	return ln.Addr().String()
 }
 
+func newStore(t *testing.T) *store.Store {
+	t.Helper()
+	st, err := store.Open(":memory:", slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	return st
+}
+
 func oneSecond(t *testing.T, st *store.Store) (monitor.Target, int) {
 	return st.AddTarget(monitor.TargetSpec{
 		Name: "local", Type: monitor.KindTCP, Address: listening(t),
@@ -35,7 +45,7 @@ func checked(st *store.Store) bool {
 }
 
 func TestFirstCheckComesOneIntervalLater(t *testing.T) {
-	st := store.New()
+	st := newStore(t)
 	s := New(st, alert.New(slog.New(slog.DiscardHandler), ""))
 	defer s.StopAll()
 	s.Start(oneSecond(t, st))
@@ -55,7 +65,7 @@ func TestFirstCheckComesOneIntervalLater(t *testing.T) {
 }
 
 func TestStopAllStopsChecks(t *testing.T) {
-	st := store.New()
+	st := newStore(t)
 	s := New(st, alert.New(slog.New(slog.DiscardHandler), ""))
 	s.Start(oneSecond(t, st))
 	s.StopAll()

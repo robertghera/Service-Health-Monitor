@@ -1,6 +1,8 @@
 package store
 
 import (
+	"log/slog"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -9,12 +11,26 @@ import (
 	"atad-project/internal/monitor"
 )
 
+func open(t *testing.T, path string) *Store {
+	t.Helper()
+	s, err := Open(path, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	return s
+}
+
+func newStore(t *testing.T) *Store {
+	return open(t, ":memory:")
+}
+
 func spec(name string) monitor.TargetSpec {
 	return monitor.TargetSpec{Name: name, Type: monitor.KindTCP, Address: "127.0.0.1:9", IntervalSeconds: 60, TimeoutSeconds: 2}
 }
 
 func TestIDsStartAtOneAndIncrease(t *testing.T) {
-	s := New()
+	s := newStore(t)
 	a, _ := s.AddTarget(spec("a"))
 	b, _ := s.AddTarget(spec("b"))
 
@@ -24,7 +40,7 @@ func TestIDsStartAtOneAndIncrease(t *testing.T) {
 }
 
 func TestTargetsAreListedInIDOrder(t *testing.T) {
-	s := New()
+	s := newStore(t)
 	s.AddTarget(spec("a"))
 	s.AddTarget(spec("b"))
 
@@ -35,7 +51,7 @@ func TestTargetsAreListedInIDOrder(t *testing.T) {
 }
 
 func TestTargetByID(t *testing.T) {
-	s := New()
+	s := newStore(t)
 	s.AddTarget(spec("a"))
 
 	if got, ok := s.Target(1); !ok || got.Name != "a" {
@@ -47,7 +63,7 @@ func TestTargetByID(t *testing.T) {
 }
 
 func TestNewTargetStartsUpWithNoResponseTime(t *testing.T) {
-	got, _ := New().AddTarget(spec("a"))
+	got, _ := newStore(t).AddTarget(spec("a"))
 	if got.State != monitor.StateUp || got.LastResponseMs != nil {
 		t.Errorf("new target = state %s, last %v, want up and nil", got.State, got.LastResponseMs)
 	}
@@ -71,7 +87,7 @@ func record(s *Store, id int, res check.Result, n int, from time.Time) time.Time
 }
 
 func TestRecordCheckUpdatesStateAndResponseTime(t *testing.T) {
-	s := New()
+	s := newStore(t)
 	s.AddTarget(spec("a"))
 	record(s, 1, fail, monitor.N, t0)
 
@@ -85,7 +101,7 @@ func TestRecordCheckUpdatesStateAndResponseTime(t *testing.T) {
 }
 
 func TestNoIncidentBeforeTheStateChanges(t *testing.T) {
-	s := New()
+	s := newStore(t)
 	s.AddTarget(spec("a"))
 	record(s, 1, fail, monitor.N-1, t0)
 
@@ -95,7 +111,7 @@ func TestNoIncidentBeforeTheStateChanges(t *testing.T) {
 }
 
 func TestIncidentOpensOnDownAndClosesOnRecovery(t *testing.T) {
-	s := New()
+	s := newStore(t)
 	s.AddTarget(spec("a"))
 	downAt := record(s, 1, fail, monitor.N, t0)
 
@@ -113,7 +129,7 @@ func TestIncidentOpensOnDownAndClosesOnRecovery(t *testing.T) {
 }
 
 func TestIncidentsNewestFirstTiesByID(t *testing.T) {
-	s := New()
+	s := newStore(t)
 	s.AddTarget(spec("a"))
 	s.AddTarget(spec("b"))
 	s.AddTarget(spec("c"))
@@ -128,7 +144,7 @@ func TestIncidentsNewestFirstTiesByID(t *testing.T) {
 }
 
 func TestResetClearsAndRestartsIDs(t *testing.T) {
-	s := New()
+	s := newStore(t)
 	s.AddTarget(spec("a"))
 	s.AddTarget(spec("b"))
 	record(s, 1, fail, monitor.N, t0)
@@ -146,7 +162,7 @@ func TestResetClearsAndRestartsIDs(t *testing.T) {
 }
 
 func TestCheckFromBeforeResetIsRefused(t *testing.T) {
-	s := New()
+	s := newStore(t)
 	_, oldGen := s.AddTarget(spec("old"))
 	s.Reset()
 	s.AddTarget(spec("new")) // id 1 again
@@ -160,7 +176,7 @@ func TestCheckFromBeforeResetIsRefused(t *testing.T) {
 }
 
 func TestUptimeCountsOnlyChecksInsideThePeriod(t *testing.T) {
-	s := New()
+	s := newStore(t)
 	s.AddTarget(spec("a"))
 	s.AddTarget(spec("b"))
 	record(s, 1, fail, 2, t0)                    // t0, t0+1m
@@ -177,7 +193,7 @@ func TestUptimeCountsOnlyChecksInsideThePeriod(t *testing.T) {
 }
 
 func TestResetClearsHistory(t *testing.T) {
-	s := New()
+	s := newStore(t)
 	s.AddTarget(spec("a"))
 	record(s, 1, pass, 3, t0)
 	s.Reset()
@@ -185,5 +201,45 @@ func TestResetClearsHistory(t *testing.T) {
 
 	if checks, _, _ := s.Uptime(1, t0, t0.Add(time.Hour)); checks != 0 {
 		t.Errorf("checks after reset = %d, want 0", checks)
+	}
+}
+
+func TestEverythingSurvivesReopening(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "monitor.db")
+	s := open(t, path)
+	s.AddTarget(spec("a"))
+	downAt := record(s, 1, fail, monitor.N, t0)
+	s.Close()
+
+	s = open(t, path)
+	got, ok := s.Target(1)
+	if !ok || got.Name != "a" || got.State != monitor.StateDown || got.LastResponseMs == nil || *got.LastResponseMs != 7 {
+		t.Errorf("target after reopening = %+v, %v; want a, down, 7 ms", got, ok)
+	}
+	if inc := s.Incidents(); len(inc) != 1 || inc[0].EndedAt != nil || !inc[0].StartedAt.Equal(downAt) {
+		t.Errorf("incidents after reopening = %+v, want one open incident started %v", inc, downAt)
+	}
+	if checks, up, _ := s.Uptime(1, t0, downAt); checks != monitor.N || up != 0 {
+		t.Errorf("uptime after reopening = %d checks, %d up; want %d, 0", checks, up, monitor.N)
+	}
+	if b, _ := s.AddTarget(spec("b")); b.ID != 2 {
+		t.Errorf("next id after reopening = %d, want 2", b.ID)
+	}
+}
+
+func TestResetEmptiesTheDatabase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "monitor.db")
+	s := open(t, path)
+	s.AddTarget(spec("a"))
+	record(s, 1, fail, monitor.N, t0)
+	s.Reset()
+	s.Close()
+
+	s = open(t, path)
+	if len(s.Targets()) != 0 || len(s.Incidents()) != 0 {
+		t.Errorf("after reset and reopening: %d targets, %d incidents; want none", len(s.Targets()), len(s.Incidents()))
+	}
+	if got, _ := s.AddTarget(spec("b")); got.ID != 1 {
+		t.Errorf("first id after reset and reopening = %d, want 1", got.ID)
 	}
 }

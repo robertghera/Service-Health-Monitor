@@ -36,9 +36,25 @@ func run() error {
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 
-	st := store.New()
+	dbPath := os.Getenv("DB_PATH")
+	if dbPath == "" {
+		dbPath = "monitor.db"
+	}
+	st, err := store.Open(dbPath, log)
+	if err != nil {
+		return fmt.Errorf("open database %s: %w", dbPath, err)
+	}
+	defer st.Close()
+
 	sched := scheduler.New(st, alert.New(log, os.Getenv("ALERT_WEBHOOK_URL")))
 	defer sched.StopAll()
+
+	// Targets saved by an earlier run are checked again.
+	targets := st.Targets()
+	for _, t := range targets {
+		sched.Start(t, st.Generation())
+	}
+	log.Info("database opened", "path", dbPath, "targets", len(targets))
 
 	srv := &http.Server{
 		Addr:        ":8080",

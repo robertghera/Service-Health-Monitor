@@ -3,6 +3,8 @@
 /server
 *.exe
 coverage/
+*.db
+*.db-journal
 
 # Secrets. Never commit credentials.
 .env

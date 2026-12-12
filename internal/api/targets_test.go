@@ -26,7 +26,10 @@ func newServerStarted(started time.Time) *Server {
 }
 
 func newServerAlerting(started time.Time, webhookURL string) *Server {
-	st := store.New()
+	st, err := store.Open(":memory:", slog.New(slog.DiscardHandler))
+	if err != nil {
+		panic(err)
+	}
 	return New(started, st, scheduler.New(st, alert.New(slog.New(slog.DiscardHandler), webhookURL)))
 }
 

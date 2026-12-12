@@ -38,7 +38,7 @@ func TestStatusPageFollowsTheState(t *testing.T) {
 	post(s, "/targets", fmt.Sprintf(
 		`{"name":"ghost","type":"tcp","address":%q,"interval_seconds":60,"timeout_seconds":2}`, closedAddress(t)))
 
-	mustContain(t, statusBody(t, s), "Not checked yet", "No checks in the last 24 hours")
+	mustContain(t, statusBody(t, s), "Not checked yet", "No checks in the last 30 days")
 
 	checkOnce(t, s, 1)
 	checkOnce(t, s, 1)
@@ -59,6 +59,39 @@ func TestStatusPageEscapesNames(t *testing.T) {
 		t.Error("target name was written into the page unescaped")
 	}
 	mustContain(t, body, "&lt;script&gt;x")
+}
+
+func TestStatusPageShowsDayBars(t *testing.T) {
+	s := newServer()
+	post(s, "/targets", fmt.Sprintf(
+		`{"name":"ghost","type":"tcp","address":%q,"interval_seconds":60,"timeout_seconds":2}`, closedAddress(t)))
+
+	if n := strings.Count(statusBody(t, s), `class="bar none"`); n != 30 {
+		t.Errorf("grey bars before any check = %d, want 30", n)
+	}
+
+	checkOnce(t, s, 1)
+	checkOnce(t, s, 1)
+	body := statusBody(t, s)
+	if n := strings.Count(body, `class="bar none"`); n != 29 {
+		t.Errorf("grey bars = %d, want 29", n)
+	}
+	if n := strings.Count(body, `class="bar bad"`); n != 1 {
+		t.Errorf("red bars = %d, want 1", n)
+	}
+	mustContain(t, body, "0 of 2 checks worked")
+}
+
+func TestBarClass(t *testing.T) {
+	cases := []struct {
+		checks, up int
+		want       string
+	}{{0, 0, "none"}, {5, 5, "ok"}, {5, 3, "some"}, {5, 0, "bad"}}
+	for _, c := range cases {
+		if got := barClass(c.checks, c.up); got != c.want {
+			t.Errorf("barClass(%d, %d) = %q, want %q", c.checks, c.up, got, c.want)
+		}
+	}
 }
 
 func TestLasted(t *testing.T) {

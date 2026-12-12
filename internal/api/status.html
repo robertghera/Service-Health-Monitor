@@ -15,6 +15,12 @@
   .down { color: #c62828; }
   .unknown { color: #666; }
   .small { color: #666; font-size: .9rem; }
+  .bars { display: flex; gap: 2px; height: 2rem; margin: .5rem 0 .25rem; }
+  .bar { flex: 1; border-radius: 2px; background: #ddd; }
+  .bar.ok { background: #2da44e; }
+  .bar.some { background: #d4a72c; }
+  .bar.bad { background: #c62828; }
+  .axis { display: flex; justify-content: space-between; }
 </style>
 </head>
 <body>
@@ -24,7 +30,9 @@
 {{if .Services}}
 <ul>
 {{range .Services}}
-  <li><span class="badge {{.Class}}">{{.Status}}</span><strong>{{.Name}}</strong><br>
+  <li><span class="badge {{.Class}}">{{.Status}}</span><strong>{{.Name}}</strong>
+  <div class="bars">{{range .Bars}}<span class="bar {{.Class}}" title="{{.Title}}"></span>{{end}}</div>
+  <div class="axis small"><span>30 days ago</span><span>Today</span></div>
   <span class="small">{{.Uptime}}</span></li>
 {{end}}
 </ul>
@@ -48,7 +56,12 @@
 and as working again after {{.N}} checks in a row succeed, so one slow or lost answer
 is not reported as a problem. The times shown are when the monitor was sure;
 a problem may have started up to two checks earlier. The percentages count only
-the checks made since the monitor last started.</p>
+checks the monitor really made: while the monitor itself is stopped, nothing is
+checked and that time is not counted.</p>
+<p class="small">Each bar is one day (UTC), oldest on the left, today so far on the
+right: green if every check in it worked, yellow if some failed, red if all
+failed, grey if there were no checks. Point at a bar to see its numbers. Bars count single checks, so a yellow or red
+bar can appear without a problem being recorded.</p>
 <p class="small">Updated {{.Updated}}. This page refreshes every minute.</p>
 </body>
 </html>

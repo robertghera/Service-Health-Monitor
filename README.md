@@ -22,8 +22,9 @@ alert, on failure and on recovery. It computes uptime over a stated period and
 publishes a status page written for people who are not operators.
 
 An `https` target is also judged by its certificate: one that expires within
-7 days counts as a failed check. Everything is kept in memory, so a restart
-starts from nothing; `docs/architecture.md` describes the design.
+7 days counts as a failed check. Everything is saved in a SQLite file, so a
+restart keeps the targets, history and incidents; `docs/architecture.md`
+describes the design.
 
 ## Routes
 
@@ -46,6 +47,13 @@ starts from nothing; `docs/architecture.md` describes the design.
 docker run --rm -p 8080:8080 ghcr.io/robertghera/service-health-monitor:latest
 ```
 
+Data is saved to `/data/monitor.db` inside the container (set `DB_PATH` to
+change it). Mount a volume there to keep it when the container is replaced:
+
+```
+docker run --rm -p 8080:8080 -v shm-data:/data ghcr.io/robertghera/service-health-monitor:latest
+```
+
 Alerts always go to the log. To also POST them as JSON to a webhook (a Slack
 or Mattermost incoming webhook works as is), set `ALERT_WEBHOOK_URL`:
 
@@ -53,7 +61,8 @@ or Mattermost incoming webhook works as is), set `ALERT_WEBHOOK_URL`:
 docker run --rm -p 8080:8080 -e ALERT_WEBHOOK_URL=https://example.com/hook ghcr.io/robertghera/service-health-monitor:latest
 ```
 
-To build and run without Docker (Go 1.27):
+To build and run without Docker (Go 1.27); the database is `monitor.db` in
+the current folder:
 
 ```
 go run ./cmd/app
